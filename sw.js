@@ -1,6 +1,6 @@
 // Network first, cached copy when offline.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open('moves').then(c => c.addAll(['./', 'index.html'])));
+  e.waitUntil(caches.open('moves').then(c => c.addAll(['./', 'index.html', 'mediabunny.js'])));
   self.skipWaiting();
 });
 self.addEventListener('fetch', e => {

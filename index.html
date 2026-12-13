@@ -47,9 +47,10 @@ input[type=range]{padding:0;accent-color:var(--hot)}
   <button id="close">Close</button>
 </div>
 
+<script src="mediabunny.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-let db,moves=[],vid,current,busy=false,ac;
+let db,moves=[],vid,current,busy=false,source;
 
 const open=indexedDB.open('moves',1);
 open.onupgradeneeded=()=>open.result.createObjectStore('m',{keyPath:'id'});
@@ -77,6 +78,7 @@ async function load(){
 $('add').onclick=()=>$('file').click();
 $('file').onchange=()=>{
   const f=$('file').files[0];if(!f)return;
+  source=f;
   vid=document.createElement('video');
   vid.playsInline=true;vid.controls=true;vid.preload='auto';
   vid.src=URL.createObjectURL(f);$('file').value='';
@@ -99,34 +101,22 @@ $('cat').onchange=()=>$('newcat').hidden=!!$('cat').value;
 function closeEdit(){vid.pause();URL.revokeObjectURL(vid.src);$('edit').hidden=true}
 $('cancel').onclick=()=>{if(!busy)closeEdit()};
 
-// Re-records the trimmed part at a smaller size. Takes as long as the clip.
+// Converts only the trimmed part into a smaller MP4, without playing it.
 async function compress(start,end){
-  ac=ac||new AudioContext();ac.resume();
-  const dest=ac.createMediaStreamDestination();
-  ac.createMediaElementSource(vid).connect(dest);
-  await vid.play();vid.pause();
-  await new Promise(ok=>{vid.onseeked=ok;vid.currentTime=start});
-  const k=Math.min(1,960/Math.max(vid.videoWidth,vid.videoHeight));
-  const cv=document.createElement('canvas');
-  cv.width=Math.round(vid.videoWidth*k/2)*2;cv.height=Math.round(vid.videoHeight*k/2)*2;
-  const g=cv.getContext('2d');g.drawImage(vid,0,0,cv.width,cv.height);
-  const stream=new MediaStream([...cv.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
-  const type=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
-  const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:1500000});
-  const parts=[];rec.ondataavailable=e=>parts.push(e.data);
-  const done=new Promise(ok=>rec.onstop=ok);
-  await vid.play();rec.start();
-  let hidden=false;
-  await new Promise(ok=>(function draw(){
-    g.drawImage(vid,0,0,cv.width,cv.height);
-    hidden=hidden||document.hidden;
-    if(hidden||vid.ended||vid.paused||vid.currentTime>=end)return ok();
-    requestAnimationFrame(draw);
-  })());
-  const short=vid.currentTime<end-0.5;
-  rec.stop();vid.pause();await done;
-  if(hidden||short)throw Error('Saving was interrupted');
-  return new Blob(parts,{type});
+  const M=Mediabunny;
+  const input=new M.Input({source:new M.BlobSource(source),formats:M.ALL_FORMATS});
+  const output=new M.Output({format:new M.Mp4OutputFormat({fastStart:'in-memory'}),target:new M.BufferTarget()});
+  const tall=vid.videoHeight>vid.videoWidth,size=Math.min(960,Math.max(vid.videoWidth,vid.videoHeight));
+  const video={codec:'avc',bitrate:1500000,frameRate:30,keyFrameInterval:1,forceTranscode:true};
+  video[tall?'height':'width']=Math.floor(size/2)*2;
+  const job=await M.Conversion.init({input,output,video,trim:{start,end}});
+  const lost=job.discardedTracks.filter(d=>d.track.type==='video'||d.track.type==='audio');
+  const main=lost.find(d=>d.track.type==='audio');
+  if(!job.isValid)throw Error('this video format is not supported');
+  if(main&&!job.utilizedTracks.some(t=>t.type==='audio'))throw Error('the sound could not be converted ('+main.reason+')');
+  job.onProgress=p=>$('save').textContent='Saving '+Math.round(p*100)+'%';
+  await job.execute();
+  return new Blob([output.target.buffer],{type:'video/mp4'});
 }
 
 $('save').onclick=async()=>{
@@ -135,7 +125,7 @@ $('save').onclick=async()=>{
   if(busy)return;
   if(!name||!cat)return alert('Add a name and a category.');
   if(!(b-a>=0.5))return alert('Set the end at least half a second after the start.');
-  busy=true;$('save').textContent='Saving, keep this open…';vid.controls=false;
+  busy=true;vid.pause();$('save').textContent='Saving…';vid.controls=false;
   try{
     const blob=await compress(a,b);
     const data=await blob.arrayBuffer();
