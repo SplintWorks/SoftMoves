@@ -34,11 +34,13 @@ textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-ra
 .sheet video{height:34vh;max-height:none;object-fit:contain}
 .actions{position:sticky;top:calc(env(safe-area-inset-top) * -1);z-index:1;display:flex;gap:10px;background:var(--bg);padding:8px 0}
 body:has(.sheet:not([hidden])){overflow:hidden}
+.bar{display:flex;gap:10px}
+summary{font-size:22px;font-weight:700;padding:14px 0;cursor:pointer;overflow-wrap:anywhere}
+summary button{width:auto;float:right;padding:4px 12px}
 </style></head><body>
 <h1>Soft Moves</h1>
+<div class="bar"><button id="restore">Import</button><button id="backup" hidden>Back up all</button></div>
 <div id="list"></div>
-<button id="backup" hidden style="margin-top:32px">Back up everything</button>
-<button id="restore" style="margin-top:10px">Import a move or backup</button>
 <input id="bfile" type="file" hidden>
 <button id="add" class="main" aria-label="Add a move">+</button>
 <input id="file" type="file" accept="video/*" hidden>
@@ -77,22 +79,28 @@ open.onerror=()=>alert('Storage is unavailable. Turn off Private Browsing and re
 
 function tx(mode,fn){return new Promise((ok,no)=>{const t=db.transaction('m',mode),r=fn(t.objectStore('m'));t.oncomplete=()=>ok(r.result);t.onabort=()=>no(t.error)})}
 
+let shut=new Set();
+try{shut=new Set(JSON.parse(localStorage.getItem('shut')||'[]'))}catch{}
 async function load(){
   moves=await tx('readonly',s=>s.getAll());
   $('list').replaceChildren();
   $('backup').hidden=!moves.length;
   if(!moves.length)$('list').textContent='Tap + to add your first move.';
   for(const c of [...new Set(moves.map(m=>m.cat))].sort()){
-    const h=document.createElement('h2'),g=document.createElement('div');
-    h.textContent=c+' ✎';g.className='grid';
-    h.onclick=()=>rename(c);
+    const d=document.createElement('details'),t=document.createElement('summary'),ed=document.createElement('button'),g=document.createElement('div');
+    t.textContent=c+' ('+moves.filter(m=>m.cat===c).length+')';
+    ed.textContent='✎';ed.setAttribute('aria-label','Rename category');
+    ed.onclick=e=>{e.preventDefault();rename(c)};
+    t.append(ed);g.className='grid';d.append(t,g);
+    d.open=!shut.has(c);
+    d.ontoggle=()=>{d.open?shut.delete(c):shut.add(c);try{localStorage.setItem('shut',JSON.stringify([...shut]))}catch{}};
     for(const m of moves.filter(m=>m.cat===c)){
       const b=document.createElement('button');
       const pic=document.createElement(m.thumb?'img':'div'),label=document.createElement('span');
       if(m.thumb){pic.src=m.thumb;pic.alt=''}else pic.className='ph';
       label.textContent=m.name;b.append(pic,label);b.onclick=()=>show(m);g.append(b);
     }
-    $('list').append(h,g);
+    $('list').append(d);
   }
 }
 
