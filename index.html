@@ -134,6 +134,8 @@ $('file').onchange=()=>{
   vid.playsInline=true;vid.controls=true;vid.preload='auto';
   vid.src=URL.createObjectURL(f);$('file').value='';
   $('stage').replaceChildren(vid);
+  const v=vid;v.muted=true;
+  v.play().then(()=>{v.pause();v.currentTime=+$('s').value||0;v.muted=false}).catch(()=>{v.muted=false});
   vid.onloadedmetadata=()=>{
     for(const r of [$('s'),$('e')]){r.min=0;r.max=vid.duration}
     $('s').value=0;$('e').value=vid.duration;times();
@@ -146,8 +148,8 @@ $('file').onchange=()=>{
   $('edit').hidden=false;$('edit').scrollTop=0;
 };
 function times(){$('st').textContent=(+$('s').value).toFixed(1)+'s';$('et').textContent=(+$('e').value).toFixed(1)+'s'}
-$('s').oninput=()=>{vid.currentTime=$('s').value;times()};
-$('e').oninput=()=>{vid.currentTime=$('e').value;times()};
+$('s').oninput=()=>{vid.pause();vid.currentTime=$('s').value;times()};
+$('e').oninput=()=>{vid.pause();vid.currentTime=$('e').value;times()};
 $('cat').onchange=()=>$('newcat').hidden=!!$('cat').value;
 function closeEdit(){vid.pause();URL.revokeObjectURL(vid.src);$('edit').hidden=true}
 $('cancel').onclick=()=>{if(!busy)closeEdit()};
