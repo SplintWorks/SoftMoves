@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Moves">
-<title>Moves</title>
+<meta name="apple-mobile-web-app-title" content="Soft Moves">
+<title>Soft Moves</title>
 <style>
 :root{color-scheme:light;--bg:#f3f1fa;--card:#fff;--ink:#1d1736;--hot:#c4166b}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17122b;--card:#261f43;--ink:#f1edff;--hot:#ff5ca8}}
@@ -21,8 +21,16 @@ button,input,select{font:inherit;color:var(--ink);background:var(--card);border:
 [hidden]{display:none!important}
 video{width:100%;max-height:45vh;background:#000;border-radius:12px;flex-shrink:0}
 input[type=range]{padding:0;accent-color:var(--hot)}
+h1{font-size:46px;letter-spacing:-1.5px;line-height:1.1;background:linear-gradient(100deg,var(--hot),#8b5cf6 60%,#14a8c4);-webkit-background-clip:text;background-clip:text;color:transparent}
+body,.sheet{background:radial-gradient(circle at 100% 0,#c4166b30,transparent 45%),radial-gradient(circle at 0 35%,#8b5cf626,transparent 45%),var(--bg);min-height:100vh}
+.grid button{padding:0;overflow:hidden;border:0;border-radius:22px;box-shadow:0 8px 18px #2a0a5030;display:flex;flex-direction:column;transition:transform .12s}
+.grid button:active{transform:scale(.95)}
+.grid img,.ph{width:100%;aspect-ratio:3/4;object-fit:cover;background:linear-gradient(140deg,#c4166b,#8b5cf6)}
+.grid span{display:block;padding:10px 12px}
+.main{background:linear-gradient(100deg,#c4166b,#7c3aed);color:#fff;border-radius:999px}
+textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-radius:12px;padding:12px;width:100%;min-height:80px;flex-shrink:0}
 </style></head><body>
-<h1>Moves</h1>
+<h1>Soft Moves</h1>
 <div id="list"></div>
 <button id="backup" hidden style="margin-top:32px">Back up all videos</button>
 <button id="add" class="main" aria-label="Add a move">+</button>
@@ -35,6 +43,7 @@ input[type=range]{padding:0;accent-color:var(--hot)}
   <input id="name" placeholder="Move name">
   <select id="cat"></select>
   <input id="newcat" placeholder="New category name">
+  <textarea id="desc" placeholder="Description, counts, tips (optional)"></textarea>
   <button id="save" class="main">Save move</button>
   <button id="cancel">Cancel</button>
 </div>
@@ -42,6 +51,7 @@ input[type=range]{padding:0;accent-color:var(--hot)}
 <div id="view" class="sheet" hidden>
   <h2 id="title"></h2>
   <video id="player" controls loop playsinline></video>
+  <textarea id="note" placeholder="Add a description"></textarea>
   <button id="export" class="main">Export video</button>
   <button id="del">Delete move</button>
   <button id="close">Close</button>
@@ -54,7 +64,7 @@ let db,moves=[],vid,current,busy=false,source;
 
 const open=indexedDB.open('moves',1);
 open.onupgradeneeded=()=>open.result.createObjectStore('m',{keyPath:'id'});
-open.onsuccess=()=>{db=open.result;load()};
+open.onsuccess=()=>{db=open.result;load().then(fill)};
 open.onerror=()=>alert('Storage is unavailable. Turn off Private Browsing and reopen.');
 
 function tx(mode,fn){return new Promise((ok,no)=>{const t=db.transaction('m',mode),r=fn(t.objectStore('m'));t.oncomplete=()=>ok(r.result);t.onabort=()=>no(t.error)})}
@@ -69,10 +79,34 @@ async function load(){
     h.textContent=c;g.className='grid';
     for(const m of moves.filter(m=>m.cat===c)){
       const b=document.createElement('button');
-      b.textContent=m.name;b.onclick=()=>show(m);g.append(b);
+      const pic=document.createElement(m.thumb?'img':'div'),label=document.createElement('span');
+      if(m.thumb){pic.src=m.thumb;pic.alt=''}else pic.className='ph';
+      label.textContent=m.name;b.append(pic,label);b.onclick=()=>show(m);g.append(b);
     }
     $('list').append(h,g);
   }
+}
+
+// A small picture from the first frame of a saved clip.
+async function thumbnail(blob){
+  try{
+    const M=Mediabunny,input=new M.Input({source:new M.BlobSource(blob),formats:M.ALL_FORMATS});
+    const track=await input.getPrimaryVideoTrack();
+    const frame=await new M.CanvasSink(track,{width:320}).getCanvas(await track.getFirstTimestamp());
+    const c=document.createElement('canvas');
+    c.width=frame.canvas.width;c.height=frame.canvas.height;
+    c.getContext('2d').drawImage(frame.canvas,0,0);
+    return c.toDataURL('image/jpeg',0.8);
+  }catch{return ''}
+}
+// Gives moves saved earlier a thumbnail too.
+async function fill(){
+  let changed=false;
+  for(const m of moves.filter(m=>!m.thumb)){
+    const thumb=await thumbnail(new Blob([m.data],{type:m.type}));
+    if(thumb){await tx('readwrite',s=>s.put({...m,thumb}));changed=true}
+  }
+  if(changed)load();
 }
 
 $('add').onclick=()=>$('file').click();
@@ -88,7 +122,7 @@ $('file').onchange=()=>{
     $('s').value=0;$('e').value=vid.duration;times();
   };
   vid.onerror=()=>alert('Could not open that video.');
-  $('name').value='';$('newcat').value='';
+  $('name').value='';$('newcat').value='';$('desc').value='';
   const cats=[...new Set(moves.map(m=>m.cat))].sort();
   $('cat').replaceChildren(...cats.map(c=>new Option(c,c)),new Option('New category…',''));
   $('newcat').hidden=!!cats.length;
@@ -129,7 +163,8 @@ $('save').onclick=async()=>{
   try{
     const blob=await compress(a,b);
     const data=await blob.arrayBuffer();
-    await tx('readwrite',s=>s.put({id:Date.now(),name,cat,type:blob.type,data}));
+    const thumb=await thumbnail(blob),desc=$('desc').value.trim();
+    await tx('readwrite',s=>s.put({id:Date.now(),name,cat,type:blob.type,data,thumb,desc}));
     navigator.storage?.persist?.();
     closeEdit();load();
   }catch(err){
@@ -144,11 +179,15 @@ async function share(files){
   for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
 }
 function show(m){
-  current=m;$('title').textContent=m.name;
+  current=m;$('title').textContent=m.name;$('note').value=m.desc||'';
   $('player').src=URL.createObjectURL(toFile(m));$('view').hidden=false;
 }
 function closeView(){$('player').pause();URL.revokeObjectURL($('player').src);$('view').hidden=true}
 $('close').onclick=closeView;
+$('note').onchange=async()=>{
+  current.desc=$('note').value.trim();
+  await tx('readwrite',s=>s.put(current));
+};
 $('export').onclick=()=>share([toFile(current)]);
 $('backup').onclick=()=>share(moves.map(toFile));
 $('del').onclick=async()=>{
