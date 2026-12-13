@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Moves">
+<title>Moves</title>
+<style>
+:root{color-scheme:light;--bg:#f3f1fa;--card:#fff;--ink:#1d1736;--hot:#c4166b}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17122b;--card:#261f43;--ink:#f1edff;--hot:#ff5ca8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 16px 120px}
+h1{font:800 44px ui-rounded,-apple-system,sans-serif;margin:0 0 8px}
+h2{font-size:22px;margin:24px 0 8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:0;border-radius:12px;padding:12px;width:100%}
+.grid button{min-height:88px;text-align:left;font-weight:600;border-bottom:5px solid var(--hot);overflow-wrap:anywhere}
+.main{background:var(--hot);color:var(--bg);font-weight:700}
+#add{position:fixed;right:20px;bottom:calc(env(safe-area-inset-bottom) + 20px);width:68px;height:68px;border-radius:50%;font-size:36px;padding:0}
+.sheet{position:fixed;inset:0;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 40px;display:flex;flex-direction:column;gap:10px}
+[hidden]{display:none!important}
+video{width:100%;max-height:45vh;background:#000;border-radius:12px;flex-shrink:0}
+input[type=range]{padding:0;accent-color:var(--hot)}
+</style></head><body>
+<h1>Moves</h1>
+<div id="list"></div>
+<button id="backup" hidden style="margin-top:32px">Back up all videos</button>
+<button id="add" class="main" aria-label="Add a move">+</button>
+<input id="file" type="file" accept="video/*" hidden>
+
+<div id="edit" class="sheet" hidden>
+  <div id="stage"></div>
+  <label>Start <span id="st"></span><input id="s" type="range" step="0.1"></label>
+  <label>End <span id="et"></span><input id="e" type="range" step="0.1"></label>
+  <input id="name" placeholder="Move name">
+  <select id="cat"></select>
+  <input id="newcat" placeholder="New category name">
+  <button id="save" class="main">Save move</button>
+  <button id="cancel">Cancel</button>
+</div>
+
+<div id="view" class="sheet" hidden>
+  <h2 id="title"></h2>
+  <video id="player" controls loop playsinline></video>
+  <button id="export" class="main">Export video</button>
+  <button id="del">Delete move</button>
+  <button id="close">Close</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let db,moves=[],vid,current,busy=false,ac;
+
+const open=indexedDB.open('moves',1);
+open.onupgradeneeded=()=>open.result.createObjectStore('m',{keyPath:'id'});
+open.onsuccess=()=>{db=open.result;load()};
+open.onerror=()=>alert('Storage is unavailable. Turn off Private Browsing and reopen.');
+
+function tx(mode,fn){return new Promise((ok,no)=>{const t=db.transaction('m',mode),r=fn(t.objectStore('m'));t.oncomplete=()=>ok(r.result);t.onabort=()=>no(t.error)})}
+
+async function load(){
+  moves=await tx('readonly',s=>s.getAll());
+  $('list').replaceChildren();
+  $('backup').hidden=!moves.length;
+  if(!moves.length)$('list').textContent='Tap + to add your first move.';
+  for(const c of [...new Set(moves.map(m=>m.cat))].sort()){
+    const h=document.createElement('h2'),g=document.createElement('div');
+    h.textContent=c;g.className='grid';
+    for(const m of moves.filter(m=>m.cat===c)){
+      const b=document.createElement('button');
+      b.textContent=m.name;b.onclick=()=>show(m);g.append(b);
+    }
+    $('list').append(h,g);
+  }
+}
+
+$('add').onclick=()=>$('file').click();
+$('file').onchange=()=>{
+  const f=$('file').files[0];if(!f)return;
+  vid=document.createElement('video');
+  vid.playsInline=true;vid.controls=true;vid.preload='auto';
+  vid.src=URL.createObjectURL(f);$('file').value='';
+  $('stage').replaceChildren(vid);
+  vid.onloadedmetadata=()=>{
+    for(const r of [$('s'),$('e')]){r.min=0;r.max=vid.duration}
+    $('s').value=0;$('e').value=vid.duration;times();
+  };
+  vid.onerror=()=>alert('Could not open that video.');
+  $('name').value='';$('newcat').value='';
+  const cats=[...new Set(moves.map(m=>m.cat))].sort();
+  $('cat').replaceChildren(...cats.map(c=>new Option(c,c)),new Option('New category…',''));
+  $('newcat').hidden=!!cats.length;
+  $('edit').hidden=false;
+};
+function times(){$('st').textContent=(+$('s').value).toFixed(1)+'s';$('et').textContent=(+$('e').value).toFixed(1)+'s'}
+$('s').oninput=()=>{vid.currentTime=$('s').value;times()};
+$('e').oninput=()=>{vid.currentTime=$('e').value;times()};
+$('cat').onchange=()=>$('newcat').hidden=!!$('cat').value;
+function closeEdit(){vid.pause();URL.revokeObjectURL(vid.src);$('edit').hidden=true}
+$('cancel').onclick=()=>{if(!busy)closeEdit()};
+
+// Re-records the trimmed part at a smaller size. Takes as long as the clip.
+async function compress(start,end){
+  ac=ac||new AudioContext();ac.resume();
+  const dest=ac.createMediaStreamDestination();
+  ac.createMediaElementSource(vid).connect(dest);
+  await vid.play();vid.pause();
+  await new Promise(ok=>{vid.onseeked=ok;vid.currentTime=start});
+  const k=Math.min(1,960/Math.max(vid.videoWidth,vid.videoHeight));
+  const cv=document.createElement('canvas');
+  cv.width=Math.round(vid.videoWidth*k/2)*2;cv.height=Math.round(vid.videoHeight*k/2)*2;
+  const g=cv.getContext('2d');g.drawImage(vid,0,0,cv.width,cv.height);
+  const stream=new MediaStream([...cv.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
+  const type=MediaRecorder.isTypeSupported('video/mp4')?'video/mp4':'video/webm';
+  const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:1500000});
+  const parts=[];rec.ondataavailable=e=>parts.push(e.data);
+  const done=new Promise(ok=>rec.onstop=ok);
+  await vid.play();rec.start();
+  let hidden=false;
+  await new Promise(ok=>(function draw(){
+    g.drawImage(vid,0,0,cv.width,cv.height);
+    hidden=hidden||document.hidden;
+    if(hidden||vid.ended||vid.paused||vid.currentTime>=end)return ok();
+    requestAnimationFrame(draw);
+  })());
+  const short=vid.currentTime<end-0.5;
+  rec.stop();vid.pause();await done;
+  if(hidden||short)throw Error('Saving was interrupted');
+  return new Blob(parts,{type});
+}
+
+$('save').onclick=async()=>{
+  const name=$('name').value.trim(),cat=$('cat').value||$('newcat').value.trim();
+  const a=+$('s').value,b=+$('e').value;
+  if(busy)return;
+  if(!name||!cat)return alert('Add a name and a category.');
+  if(!(b-a>=0.5))return alert('Set the end at least half a second after the start.');
+  busy=true;$('save').textContent='Saving, keep this open…';vid.controls=false;
+  try{
+    const blob=await compress(a,b);
+    const data=await blob.arrayBuffer();
+    await tx('readwrite',s=>s.put({id:Date.now(),name,cat,type:blob.type,data}));
+    navigator.storage?.persist?.();
+    closeEdit();load();
+  }catch(err){
+    alert('Not saved: '+err.message+'. Pick the video again.');closeEdit();
+  }
+  busy=false;$('save').textContent='Save move';
+};
+
+const toFile=m=>new File([m.data],(m.cat+' - '+m.name).replace(/[\/\\:]/g,'-')+(m.type.includes('mp4')?'.mp4':'.webm'),{type:m.type});
+async function share(files){
+  if(navigator.canShare?.({files}))return navigator.share({files}).catch(()=>{});
+  for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
+}
+function show(m){
+  current=m;$('title').textContent=m.name;
+  $('player').src=URL.createObjectURL(toFile(m));$('view').hidden=false;
+}
+function closeView(){$('player').pause();URL.revokeObjectURL($('player').src);$('view').hidden=true}
+$('close').onclick=closeView;
+$('export').onclick=()=>share([toFile(current)]);
+$('backup').onclick=()=>share(moves.map(toFile));
+$('del').onclick=async()=>{
+  if(!confirm('Delete "'+current.name+'"? This cannot be undone.'))return;
+  await tx('readwrite',s=>s.delete(current.id));closeView();load();
+};
+navigator.serviceWorker?.register('sw.js');
+</script>
+</body></html>
