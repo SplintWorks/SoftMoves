@@ -29,6 +29,11 @@ body,.sheet{background:radial-gradient(circle at 100% 0,#c4166b30,transparent 45
 .grid span{display:block;padding:10px 12px}
 .main{background:linear-gradient(100deg,#c4166b,#7c3aed);color:#fff;border-radius:999px}
 textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-radius:12px;padding:12px;width:100%;min-height:80px;flex-shrink:0}
+.sheet{min-height:0;overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 24px)}
+.sheet>*{flex-shrink:0}
+.sheet video{height:34vh;max-height:none;object-fit:contain}
+.actions{position:sticky;top:calc(env(safe-area-inset-top) * -1);z-index:1;display:flex;gap:10px;background:var(--bg);padding:8px 0}
+body:has(.sheet:not([hidden])){overflow:hidden}
 </style></head><body>
 <h1>Soft Moves</h1>
 <div id="list"></div>
@@ -39,6 +44,7 @@ textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-ra
 <input id="file" type="file" accept="video/*" hidden>
 
 <div id="edit" class="sheet" hidden>
+  <div class="actions"><button id="cancel">Cancel</button><button id="save" class="main">Save move</button></div>
   <div id="stage"></div>
   <label>Start <span id="st"></span><input id="s" type="range" step="0.1"></label>
   <label>End <span id="et"></span><input id="e" type="range" step="0.1"></label>
@@ -46,9 +52,7 @@ textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-ra
   <select id="cat"></select>
   <input id="newcat" placeholder="New category name">
   <textarea id="desc" placeholder="Description, counts, tips (optional)"></textarea>
-  <button id="save" class="main">Save move</button>
-  <button id="cancel">Cancel</button>
-</div>
+  </div>
 
 <div id="view" class="sheet" hidden>
   <h2 id="title"></h2>
@@ -131,7 +135,7 @@ $('file').onchange=()=>{
   const cats=[...new Set(moves.map(m=>m.cat))].sort();
   $('cat').replaceChildren(...cats.map(c=>new Option(c,c)),new Option('New category…',''));
   $('newcat').hidden=!!cats.length;
-  $('edit').hidden=false;
+  $('edit').hidden=false;$('edit').scrollTop=0;
 };
 function times(){$('st').textContent=(+$('s').value).toFixed(1)+'s';$('et').textContent=(+$('e').value).toFixed(1)+'s'}
 $('s').oninput=()=>{vid.currentTime=$('s').value;times()};
