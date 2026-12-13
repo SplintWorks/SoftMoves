@@ -53,6 +53,7 @@ textarea{font:inherit;color:var(--ink);background:var(--card);border:0;border-ra
 <div id="view" class="sheet" hidden>
   <h2 id="title"></h2>
   <video id="player" controls loop playsinline></video>
+  <label>Category<select id="move"></select></label>
   <textarea id="note" placeholder="Add a description"></textarea>
   <button id="send" class="main">Send to a friend</button>
   <button id="export" >Export video</button>
@@ -79,7 +80,8 @@ async function load(){
   if(!moves.length)$('list').textContent='Tap + to add your first move.';
   for(const c of [...new Set(moves.map(m=>m.cat))].sort()){
     const h=document.createElement('h2'),g=document.createElement('div');
-    h.textContent=c;g.className='grid';
+    h.textContent=c+' ✎';g.className='grid';
+    h.onclick=()=>rename(c);
     for(const m of moves.filter(m=>m.cat===c)){
       const b=document.createElement('button');
       const pic=document.createElement(m.thumb?'img':'div'),label=document.createElement('span');
@@ -182,11 +184,27 @@ async function share(files){
   for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
 }
 function show(m){
-  current=m;$('title').textContent=m.name;$('note').value=m.desc||'';
+  current=m;$('title').textContent=m.name;$('note').value=m.desc||'';fillMove();
   $('player').src=URL.createObjectURL(toFile(m));$('view').hidden=false;
 }
 function closeView(){$('player').pause();URL.revokeObjectURL($('player').src);$('view').hidden=true}
 $('close').onclick=closeView;
+function fillMove(){
+  const cats=[...new Set([...moves.map(m=>m.cat),current.cat])].sort();
+  $('move').replaceChildren(...cats.map(c=>new Option(c,c)),new Option('New category…',''));
+  $('move').value=current.cat;
+}
+$('move').onchange=async()=>{
+  const cat=$('move').value||(prompt('New category name')||'').trim();
+  if(cat){current.cat=cat;await tx('readwrite',s=>s.put(current));await load()}
+  fillMove();
+};
+async function rename(old){
+  const cat=(prompt('Rename category',old)||'').trim();
+  if(!cat||cat===old)return;
+  await tx('readwrite',s=>{let q;for(const m of moves.filter(m=>m.cat===old))q=s.put({...m,cat});return q});
+  load();
+}
 $('note').onchange=async()=>{
   current.desc=$('note').value.trim();
   await tx('readwrite',s=>s.put(current));
