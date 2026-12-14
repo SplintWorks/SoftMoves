@@ -194,7 +194,7 @@ $('save').onclick=async()=>{
 
 const toFile=m=>new File([m.data],(m.cat+' - '+m.name).replace(/[\/\\:]/g,'-')+(m.type.includes('mp4')?'.mp4':'.webm'),{type:m.type});
 async function share(files){
-  if(navigator.canShare?.({files}))return navigator.share({files}).catch(()=>{});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files}))return navigator.share({files}).catch(()=>{});
   for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
 }
 function show(m){
